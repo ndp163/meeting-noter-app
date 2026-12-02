@@ -1,6 +1,7 @@
 //! Thin IPC layer over the recording session lifecycle in [`crate::session`].
 
 use crate::session::{self, RecorderState, RecorderStatusPayload};
+use crate::types::CaptureSources;
 use tauri::{AppHandle, State};
 
 #[tauri::command]
@@ -9,8 +10,9 @@ pub async fn start_transcription(
     state: State<'_, RecorderState>,
     meeting_id: String,
     language: Option<String>,
+    sources: Option<CaptureSources>,
 ) -> Result<(), String> {
-    session::start(app_handle, &state, meeting_id, language).await
+    session::start(app_handle, &state, meeting_id, language, sources.unwrap_or_default()).await
 }
 
 #[tauri::command]

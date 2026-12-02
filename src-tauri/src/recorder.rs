@@ -17,7 +17,7 @@ use crate::audio::{
 };
 use crate::bridges::{create_transcriber, Transcriber};
 use crate::config::AudioConfig;
-use crate::types::AudioSource;
+use crate::types::{AudioSource, CaptureSources};
 use crossbeam_channel::{Receiver, Sender};
 
 /// Model-readiness signal emitted to the frontend so the UI can show a
@@ -121,6 +121,7 @@ impl AudioRecorder {
         events_tx: Option<Sender<TranscriptionEvent>>,
         meeting_id: Option<String>,
         language: Option<String>,
+        sources: CaptureSources,
         app_handle: Option<AppHandle>,
     ) -> Result<()> {
         // Probe the mic to learn its real capture rate. A Bluetooth headset
@@ -128,11 +129,18 @@ impl AudioRecorder {
         // is often not 48kHz; using the actual rate keeps the WAV and the
         // transcription resampler correct (otherwise the mic plays back ~3x
         // too fast and the ASR is fed garbled audio).
-        let mic_rate = Mic::new().ok().map(|m| m.sample_rate());
+        let mic_rate = if sources.mic() {
+            Mic::new().ok().map(|m| m.sample_rate())
+        } else {
+            None
+        };
         let has_mic = mic_rate.is_some();
+        let has_speaker = sources.system();
         if has_mic {
             tracing::info!(?mic_rate, "Microphone available");
-        } else {
+        } else if !has_speaker {
+            anyhow::bail!("Microphone not available");
+        } else if sources.mic() {
             tracing::warn!("Microphone not available - continuing with speaker only");
         }
         let mic_rate = mic_rate.unwrap_or(SAMPLE_RATE_48KHZ);
@@ -165,9 +173,9 @@ impl AudioRecorder {
         // (timestamp offsets) read the same numbers.
         let alignment = Arc::new(StreamAlignment::default());
 
-        self.spawn_mixer(audio_rx, sample_rate, mic_rate, meeting_id, has_mic, alignment.clone());
+        self.spawn_mixer(audio_rx, sample_rate, mic_rate, meeting_id, has_mic, has_speaker, alignment.clone());
         self.spawn_pipelines(mic_rx, speaker_rx, events_tx, mic_rate, sample_rate, alignment.clone());
-        self.run_streams(has_mic, self.config.chunk_size, mic_tx, speaker_tx, audio_tx, alignment)
+        self.run_streams(has_mic, has_speaker, self.config.chunk_size, mic_tx, speaker_tx, audio_tx, alignment)
             .await?;
 
         Ok(())
@@ -229,10 +237,11 @@ impl AudioRecorder {
         mic_rate: u32,
         meeting_id: Option<String>,
         has_mic: bool,
+        has_speaker: bool,
         alignment: Arc<StreamAlignment>,
     ) {
         tokio::task::spawn_blocking(move || {
-            mixer(audio_rx, target_rate, mic_rate, meeting_id, has_mic, alignment);
+            mixer(audio_rx, target_rate, mic_rate, meeting_id, has_mic, has_speaker, alignment);
             tracing::debug!("Mixer task completed");
         });
     }
@@ -286,25 +295,33 @@ impl AudioRecorder {
     }
 
     /// Capture mic and speaker in dedicated OS threads (to isolate CoreAudio
-    /// thread-local state) and wait for both to finish.
+    /// thread-local state) and wait for the enabled ones to finish.
+    #[allow(clippy::too_many_arguments)]
     async fn run_streams(
         &self,
         has_mic: bool,
+        has_speaker: bool,
         chunk_size: usize,
         mic_tx: Sender<Vec<f32>>,
         speaker_tx: Sender<Vec<f32>>,
         audio_tx: Sender<AudioSource>,
         alignment: Arc<StreamAlignment>,
     ) -> Result<()> {
-        let speaker_cancel = self.cancel_token.clone();
-        let speaker_mixer_tx = audio_tx.clone();
-        let speaker_alignment = alignment.clone();
-        let speaker = run_on_thread("Speaker", move || async move {
-            let speaker = Speaker::new()?;
-            SpeakerStreamHandler::new(speaker, chunk_size)
-                .run(speaker_tx, speaker_mixer_tx, speaker_cancel, speaker_alignment)
-                .await
-        });
+        let speaker = if has_speaker {
+            let speaker_cancel = self.cancel_token.clone();
+            let speaker_mixer_tx = audio_tx.clone();
+            let speaker_alignment = alignment.clone();
+            Some(run_on_thread("Speaker", move || async move {
+                let speaker = Speaker::new()?;
+                SpeakerStreamHandler::new(speaker, chunk_size)
+                    .run(speaker_tx, speaker_mixer_tx, speaker_cancel, speaker_alignment)
+                    .await
+            }))
+        } else {
+            // Drop the unused sender so the speaker pipeline's channel closes.
+            drop(speaker_tx);
+            None
+        };
 
         let mic = if has_mic {
             let mic_cancel = self.cancel_token.clone();
@@ -322,7 +339,9 @@ impl AudioRecorder {
         };
 
         tokio::task::spawn_blocking(move || {
-            join_stream_thread("Speaker", speaker);
+            if let Some(speaker) = speaker {
+                join_stream_thread("Speaker", speaker);
+            }
             if let Some(mic) = mic {
                 join_stream_thread("Mic", mic);
             }

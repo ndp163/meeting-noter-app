@@ -4,6 +4,7 @@
 //! forwards transcription events to the frontend.
 
 use crate::recorder::{AudioRecorder, TranscriptionEvent};
+use crate::types::CaptureSources;
 use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -142,10 +143,16 @@ pub async fn start(
     state: &RecorderState,
     meeting_id: String,
     language: Option<String>,
+    sources: CaptureSources,
 ) -> Result<(), String> {
     let mut guard = state.inner.lock().await;
     if guard.is_some() {
         return Err("A recording session is already running".into());
+    }
+    // Mic-only has no fallback stream; fail now rather than inside the
+    // spawned recorder, whose error only surfaces at stop.
+    if !sources.system() && crate::audio::Mic::new().is_err() {
+        return Err("Microphone not available".into());
     }
 
     let (event_tx, event_rx) = crossbeam_channel::unbounded::<TranscriptionEvent>();
@@ -169,6 +176,7 @@ pub async fn start(
         event_tx,
         meeting_id,
         language,
+        sources,
         app_handle.clone(),
     );
 
@@ -230,13 +238,14 @@ fn spawn_recorder_task(
     event_tx: crossbeam_channel::Sender<TranscriptionEvent>,
     meeting_id: String,
     language: Option<String>,
+    sources: CaptureSources,
     app_handle: AppHandle,
 ) -> tauri::async_runtime::JoinHandle<()> {
     tauri::async_runtime::spawn_blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let mut recorder = recorder_arc.lock().await;
             let outcome = recorder
-                .start(Some(event_tx), Some(meeting_id), language, Some(app_handle))
+                .start(Some(event_tx), Some(meeting_id), language, sources, Some(app_handle))
                 .await
                 .map_err(|err| format!("{}", err));
 

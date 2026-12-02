@@ -87,7 +87,7 @@ sequenceDiagram
   participant FA as FluidAudio (Swift FFI)
   participant Store as Zustand store
 
-  UI->>Cmd: invoke start_transcription(meetingId, language)
+  UI->>Cmd: invoke start_transcription(meetingId, language, sources)
   Cmd->>Sess: session::start
   Sess->>Rec: recorder.start(events_tx, meetingId)
   Rec->>FA: initialize ASR + VAD (once)

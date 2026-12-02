@@ -8,6 +8,9 @@ import {
 } from "react";
 import {
   Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
   Square,
   Trash2,
   Pencil,
@@ -24,7 +27,11 @@ import {
 import { cn, formatBytes } from "@/lib/utils";
 import { fetchModelSizes } from "@/services/setup";
 import { revealMeetingAudio } from "@/services/meetings";
-import type { Meeting, MeetingLanguage } from "@/types/meeting";
+import type {
+  CaptureSources,
+  Meeting,
+  MeetingLanguage,
+} from "@/types/meeting";
 import { useBoundStore } from "@/store";
 import { SIDEBAR_COLLAPSE_AT } from "@/store/ui.slice";
 import {
@@ -34,10 +41,15 @@ import {
   ConfirmDialog,
   IconButton,
   Select,
+  ToggleChip,
 } from "@/design-system";
 import { SettingsModal } from "@/features/settings/settings-modal";
 import { LANGUAGES, languageInfo } from "@/lib/languages";
 import { searchMeetings, type MeetingHit } from "@/lib/search";
+
+/** Map the two on/off inputs back to a source setting (never both off). */
+const toCaptureSources = (mic: boolean, system: boolean): CaptureSources =>
+  mic && system ? "both" : mic ? "mic" : "system";
 
 interface SidebarProps {
   meetings: Meeting[];
@@ -70,6 +82,10 @@ export const Sidebar = ({
   const setSidebarCollapsed = useBoundStore.use.setSidebarCollapsed();
   const captureLanguage = useBoundStore.use.captureLanguage();
   const setCaptureLanguage = useBoundStore.use.setCaptureLanguage();
+  const captureSources = useBoundStore.use.captureSources();
+  const setCaptureSources = useBoundStore.use.setCaptureSources();
+  const micOn = captureSources !== "system";
+  const systemOn = captureSources !== "mic";
   const installedLanguages = useBoundStore.use.installedLanguages();
   const refreshInstalledLanguages =
     useBoundStore.use.refreshInstalledLanguages();
@@ -327,6 +343,41 @@ export const Sidebar = ({
               download
             </button>
           )}
+        </div>
+      )}
+
+      {/* Audio inputs — locked while a recording is in progress. */}
+      {!isSidebarCollapsed && (
+        <div
+          className="flex gap-2"
+          role="group"
+          aria-label="Record from"
+          title={isCapturing ? "Stop recording to change source" : undefined}
+        >
+          <ToggleChip
+            label="Mic"
+            pressed={micOn}
+            disabled={isCapturing || (micOn && !systemOn)}
+            title={
+              !isCapturing && micOn && !systemOn
+                ? "At least one source must stay on"
+                : undefined
+            }
+            icon={micOn ? <Mic size={16} /> : <MicOff size={16} />}
+            onChange={(on) => setCaptureSources(toCaptureSources(on, systemOn))}
+          />
+          <ToggleChip
+            label="System audio"
+            pressed={systemOn}
+            disabled={isCapturing || (systemOn && !micOn)}
+            title={
+              !isCapturing && systemOn && !micOn
+                ? "At least one source must stay on"
+                : undefined
+            }
+            icon={systemOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            onChange={(on) => setCaptureSources(toCaptureSources(micOn, on))}
+          />
         </div>
       )}
 
