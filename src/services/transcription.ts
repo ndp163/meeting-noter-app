@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
-import { DiarizedWord, MeetingLanguage } from "@/types/meeting";
+import {
+  CaptureSources,
+  DiarizedWord,
+  MeetingLanguage,
+} from "@/types/meeting";
 
 const TRANSCRIPTION_EVENT = "transcription://chunk";
 const TRANSCRIPTION_STATUS_EVENT = "transcription://status";
@@ -40,8 +44,9 @@ export interface TranscriptionEventPayload {
 export const startTranscription = async (
   meetingId: string,
   language: MeetingLanguage = "en",
+  sources: CaptureSources = "both",
 ) => {
-  await invoke("start_transcription", { meetingId, language });
+  await invoke("start_transcription", { meetingId, language, sources });
 };
 
 export const stopTranscription = async () => {

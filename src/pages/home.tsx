@@ -96,6 +96,7 @@ export const HomePage = () => {
     useBoundStore.getState().meetings.find((m) => m.id === id);
   const getCapturingMeeting = useBoundStore.use.getCapturingMeeting();
   const captureLanguage = useBoundStore.use.captureLanguage();
+  const captureSources = useBoundStore.use.captureSources();
   const openSettings = useBoundStore.use.openSettings();
   const pushToast = useBoundStore.use.pushToast();
   const storageVersion = useBoundStore.use.storageVersion();
@@ -575,7 +576,7 @@ export const HomePage = () => {
         addMeeting(newMeeting);
         setCurrentMeetingId(newMeeting.id);
         setAudioPath(undefined);
-        await startTranscription(newMeeting.id, captureLanguage);
+        await startTranscription(newMeeting.id, captureLanguage, captureSources);
         setIsCapturing(true);
       }
     } catch (error) {

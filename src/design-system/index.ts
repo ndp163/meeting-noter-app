@@ -34,6 +34,9 @@ export type { MessageProps, MessageWord } from "./Message";
 export { PillToggle } from "./PillToggle";
 export type { PillToggleProps, PillOption } from "./PillToggle";
 
+export { ToggleChip } from "./ToggleChip";
+export type { ToggleChipProps } from "./ToggleChip";
+
 export { Select } from "./Select";
 export type { SelectProps, SelectOption } from "./Select";
 

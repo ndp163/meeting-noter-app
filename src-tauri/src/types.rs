@@ -21,6 +21,27 @@ impl MeetingLanguage {
     }
 }
 
+/// Which inputs a recording captures. Serializes to the `"both"`/`"mic"`/
+/// `"system"` values the frontend `CaptureSources` uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptureSources {
+    #[default]
+    Both,
+    Mic,
+    System,
+}
+
+impl CaptureSources {
+    pub fn mic(self) -> bool {
+        matches!(self, Self::Both | Self::Mic)
+    }
+
+    pub fn system(self) -> bool {
+        matches!(self, Self::Both | Self::System)
+    }
+}
+
 /// Audio source identifier for the dual-stream architecture
 #[derive(Debug, Clone)]
 pub enum AudioSource {

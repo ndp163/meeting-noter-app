@@ -1,6 +1,6 @@
 import { StateCreator } from "zustand";
 import { immer } from "zustand/middleware/immer";
-import { MeetingLanguage } from "@/types/meeting";
+import { CaptureSources, MeetingLanguage } from "@/types/meeting";
 
 export type SettingsTab =
   | "models"
@@ -20,6 +20,7 @@ export const SIDEBAR_COLLAPSE_AT = 200;
 const WIDTH_KEY = "sidebarWidth";
 const COLLAPSED_KEY = "isSidebarCollapsed";
 const CAPTION_KEY = "captionEnabled";
+const SOURCES_KEY = "captureSources";
 
 const clampWidth = (w: number) =>
   Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, w));
@@ -30,6 +31,10 @@ const readWidth = () => {
 };
 const readCollapsed = () => localStorage.getItem(COLLAPSED_KEY) === "true";
 const readCaptionEnabled = () => localStorage.getItem(CAPTION_KEY) === "true";
+const readCaptureSources = (): CaptureSources => {
+  const stored = localStorage.getItem(SOURCES_KEY);
+  return stored === "mic" || stored === "system" ? stored : "both";
+};
 
 /** How translated transcript lines are shown. Set in Settings › Translation. */
 export type TranscriptView = "translated" | "both";
@@ -43,6 +48,8 @@ export interface UISlice {
   isRecording: boolean;
   /** Language applied to the next recording started. */
   captureLanguage: MeetingLanguage;
+  /** Inputs the next recording captures; persisted. */
+  captureSources: CaptureSources;
   /** Settings modal visibility + active tab. */
   settingsOpen: boolean;
   settingsTab: SettingsTab;
@@ -63,6 +70,7 @@ export interface UISlice {
   setSidebarWidth: (width: number) => void;
   setRecording: (recording: boolean) => void;
   setCaptureLanguage: (language: MeetingLanguage) => void;
+  setCaptureSources: (sources: CaptureSources) => void;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
   setSettingsTab: (tab: SettingsTab) => void;
@@ -79,6 +87,7 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = immer(
     sidebarWidth: readWidth(),
     isRecording: false,
     captureLanguage: "en",
+    captureSources: readCaptureSources(),
     settingsOpen: false,
     settingsTab: "models",
     transcriptView: "both",
@@ -113,6 +122,12 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = immer(
     setCaptureLanguage: (language) =>
       set((state) => {
         state.captureLanguage = language;
+      }),
+
+    setCaptureSources: (sources) =>
+      set((state) => {
+        state.captureSources = sources;
+        localStorage.setItem(SOURCES_KEY, sources);
       }),
 
     openSettings: (tab) =>

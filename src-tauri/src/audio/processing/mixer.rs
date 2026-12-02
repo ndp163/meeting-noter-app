@@ -24,6 +24,7 @@ const MAX_SOURCE_LAG_SECS: u32 = 2;
 /// `has_mic` tells the mixer whether to expect a microphone source. When there
 /// is no mic, system audio is written on its own (otherwise the index-pairing
 /// below would wait forever for mic samples and produce an empty file).
+/// `has_speaker` is the same for system audio (a mic-only recording).
 #[tracing::instrument(skip(rx, alignment), fields(meeting_id))]
 pub fn mixer(
     rx: Receiver<AudioSource>,
@@ -31,6 +32,7 @@ pub fn mixer(
     mic_rate: u32,
     meeting_id: Option<String>,
     has_mic: bool,
+    has_speaker: bool,
     alignment: Arc<StreamAlignment>,
 ) {
     let spec = hound::WavSpec {
@@ -84,9 +86,13 @@ pub fn mixer(
     // and mic.wav (your voice only). These let the diarization pass separate
     // remote speakers cleanly and treat the mic as a known "You".
     let parent = output_path.parent().map(|p| p.to_path_buf());
-    let mut speaker_writer = parent
-        .as_ref()
-        .and_then(|dir| create_track_writer(&dir.join("speaker.wav"), spec));
+    let mut speaker_writer = if has_speaker {
+        parent
+            .as_ref()
+            .and_then(|dir| create_track_writer(&dir.join("speaker.wav"), spec))
+    } else {
+        None
+    };
     let mut mic_writer = if has_mic {
         parent
             .as_ref()
@@ -114,12 +120,12 @@ pub fn mixer(
     // transcription timestamps. Reading the same registry the pipelines use
     // keeps WAV time and transcript/word time from ever disagreeing.
     let mut mic_padded = !has_mic;
-    let mut sys_padded = false;
+    let mut sys_padded = !has_speaker;
     let pad_samples = |kind: StreamKind| -> usize {
         (f64::from(alignment.offset_sec(kind)) * f64::from(target_rate)) as usize
     };
 
-    tracing::info!(target_rate, mic_rate, mic_gain, sys_gain, has_mic, "Mixer started for WAV recording");
+    tracing::info!(target_rate, mic_rate, mic_gain, sys_gain, has_mic, has_speaker, "Mixer started for WAV recording");
 
     loop {
         match rx.recv() {
@@ -156,7 +162,7 @@ pub fn mixer(
             }
         }
 
-        let result = if has_mic {
+        let result = if has_mic && has_speaker {
             // After pairing, at most one buffer is non-empty. If it has run
             // far ahead, the other source has stalled (mic unplugged, device
             // switched): write the lead out against silence instead of
@@ -171,6 +177,8 @@ pub fn mixer(
                 drain_stalled(&mut writer, &mut mic_buf, mic_gain, &mut speaker_writer, max_lag)?;
                 drain_stalled(&mut writer, &mut sys_buf, sys_gain, &mut mic_writer, max_lag)
             })
+        } else if has_mic {
+            write_mono(&mut writer, &mut mic_buf, mic_gain)
         } else {
             write_mono(&mut writer, &mut sys_buf, sys_gain)
         };

@@ -37,6 +37,9 @@ export interface DiarizedWord {
 /** ASR language a meeting is transcribed in. */
 export type MeetingLanguage = "en" | "ja";
 
+/** Which inputs a recording captures: mic, system audio, or both. */
+export type CaptureSources = "both" | "mic" | "system";
+
 export interface Meeting {
   id: string;
   title: string;
