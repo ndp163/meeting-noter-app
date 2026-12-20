@@ -4,7 +4,7 @@
 //! forwards transcription events to the frontend.
 
 use crate::recorder::{AudioRecorder, TranscriptionEvent};
-use crate::types::CaptureSources;
+use crate::types::{CaptureSources, SourceMutes};
 use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -21,6 +21,7 @@ const TRANSLATION_EVENT: &str = "translation://chunk";
 pub struct RecorderSession {
     id: u64,
     cancel_token: CancellationToken,
+    mutes: SourceMutes,
     notify: Arc<Notify>,
     result: Arc<Mutex<Option<Result<(), String>>>>,
     recorder_handle: tauri::async_runtime::JoinHandle<()>,
@@ -156,6 +157,7 @@ pub async fn start(
     }
 
     let (event_tx, event_rx) = crossbeam_channel::unbounded::<TranscriptionEvent>();
+    let mutes = SourceMutes::new(sources);
     let notify = Arc::new(Notify::new());
     let result_state = Arc::new(Mutex::new(None));
 
@@ -176,7 +178,7 @@ pub async fn start(
         event_tx,
         meeting_id,
         language,
-        sources,
+        mutes.clone(),
         app_handle.clone(),
     );
 
@@ -186,6 +188,7 @@ pub async fn start(
     let session = RecorderSession {
         id: session_id,
         cancel_token,
+        mutes,
         notify: notify.clone(),
         result: result_state.clone(),
         recorder_handle,
@@ -222,6 +225,15 @@ pub async fn stop(state: &RecorderState) -> Result<(), String> {
     }
 }
 
+/// Switch inputs on/off for the running session (muted inputs record silence).
+pub async fn set_sources(state: &RecorderState, sources: CaptureSources) -> Result<(), String> {
+    let guard = state.inner.lock().await;
+    let session = guard.as_ref().ok_or("No active recording session")?;
+    session.mutes.set(sources);
+    tracing::info!(?sources, "Capture sources changed");
+    Ok(())
+}
+
 pub async fn status(state: &RecorderState) -> RecorderStatusPayload {
     let guard = state.inner.lock().await;
     RecorderStatusPayload {
@@ -238,14 +250,14 @@ fn spawn_recorder_task(
     event_tx: crossbeam_channel::Sender<TranscriptionEvent>,
     meeting_id: String,
     language: Option<String>,
-    sources: CaptureSources,
+    mutes: SourceMutes,
     app_handle: AppHandle,
 ) -> tauri::async_runtime::JoinHandle<()> {
     tauri::async_runtime::spawn_blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let mut recorder = recorder_arc.lock().await;
             let outcome = recorder
-                .start(Some(event_tx), Some(meeting_id), language, sources, Some(app_handle))
+                .start(Some(event_tx), Some(meeting_id), language, mutes, Some(app_handle))
                 .await
                 .map_err(|err| format!("{}", err));
 

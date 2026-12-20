@@ -49,6 +49,11 @@ export const startTranscription = async (
   await invoke("start_transcription", { meetingId, language, sources });
 };
 
+/** Switch inputs on/off mid-recording; a muted input records silence. */
+export const updateCaptureSources = async (sources: CaptureSources) => {
+  await invoke("set_capture_sources", { sources });
+};
+
 export const stopTranscription = async () => {
   await invoke("stop_transcription");
 };

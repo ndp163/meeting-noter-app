@@ -1,4 +1,8 @@
 use serde::{Deserialize, Serialize};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 // Shared types used across the codebase
 
@@ -39,6 +43,27 @@ impl CaptureSources {
 
     pub fn system(self) -> bool {
         matches!(self, Self::Both | Self::System)
+    }
+}
+
+/// Live on/off switches for a recording's inputs. Both streams always run; a
+/// muted one sends silence, so WAV time and transcript time stay aligned.
+#[derive(Debug, Clone, Default)]
+pub struct SourceMutes {
+    pub mic: Arc<AtomicBool>,
+    pub system: Arc<AtomicBool>,
+}
+
+impl SourceMutes {
+    pub fn new(sources: CaptureSources) -> Self {
+        let mutes = Self::default();
+        mutes.set(sources);
+        mutes
+    }
+
+    pub fn set(&self, sources: CaptureSources) {
+        self.mic.store(!sources.mic(), Ordering::Relaxed);
+        self.system.store(!sources.system(), Ordering::Relaxed);
     }
 }
 

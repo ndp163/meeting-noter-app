@@ -6,6 +6,7 @@
 use anyhow::Result;
 use crossbeam_channel::Sender;
 use futures_util::{Stream, StreamExt};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -69,13 +70,17 @@ impl<S: AudioStreamSource> GenericStreamHandler<S> {
     /// Sends audio chunks to two destinations:
     /// - mixer_tx: For immediate WAV recording (no buffering)
     /// - transcription_tx: For buffered transcription processing
-    #[tracing::instrument(skip(self, transcription_tx, mixer_tx, cancel, alignment), fields(stream = %S::display_name()))]
+    ///
+    /// While `muted` is set, chunks are replaced with silence (the stream keeps
+    /// running so the shared timeline stays intact).
+    #[tracing::instrument(skip(self, transcription_tx, mixer_tx, cancel, alignment, muted), fields(stream = %S::display_name()))]
     pub async fn run(
         self,
         transcription_tx: Sender<Vec<f32>>,
         mixer_tx: Sender<AudioSource>,
         cancel: CancellationToken,
         alignment: Arc<StreamAlignment>,
+        muted: Arc<AtomicBool>,
     ) -> Result<()> {
         let name = S::display_name();
         let emoji = S::log_emoji();
@@ -107,7 +112,7 @@ impl<S: AudioStreamSource> GenericStreamHandler<S> {
         loop {
             tokio::select! {
                 chunk_opt = stream.next() => {
-                    let Some(chunk) = chunk_opt else {
+                    let Some(mut chunk) = chunk_opt else {
                         tracing::debug!("{} {} stream ended", emoji, name);
                         break;
                     };
@@ -117,6 +122,10 @@ impl<S: AudioStreamSource> GenericStreamHandler<S> {
                     if !registered {
                         registered = true;
                         alignment.register(S::stream_kind(), chunk.len(), self.sample_rate);
+                    }
+
+                    if muted.load(Ordering::Relaxed) {
+                        chunk.fill(0.0);
                     }
 
                     // Send to mixer immediately for WAV recording

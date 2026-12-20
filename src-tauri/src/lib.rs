@@ -13,7 +13,7 @@ mod types;
 
 use anyhow::Result;
 use commands::{
-    start_transcription, stop_transcription, transcription_status, meeting_detection_status,
+    start_transcription, stop_transcription, set_capture_sources, transcription_status, meeting_detection_status,
     start_recording_from_alert, dismiss_alert,
     show_caption_window, hide_caption_window, set_caption_click_through,
     get_meetings, get_meeting_detail, save_meeting, delete_meeting, delete_meetings,
@@ -63,6 +63,7 @@ pub async fn run() -> Result<()> {
         .invoke_handler(tauri::generate_handler![
             start_transcription,
             stop_transcription,
+            set_capture_sources,
             transcription_status,
             meeting_detection_status,
             start_recording_from_alert,
