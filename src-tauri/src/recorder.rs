@@ -17,7 +17,7 @@ use crate::audio::{
 };
 use crate::bridges::{create_transcriber, Transcriber};
 use crate::config::AudioConfig;
-use crate::types::{AudioSource, CaptureSources};
+use crate::types::{AudioSource, SourceMutes};
 use crossbeam_channel::{Receiver, Sender};
 
 /// Model-readiness signal emitted to the frontend so the UI can show a
@@ -121,7 +121,7 @@ impl AudioRecorder {
         events_tx: Option<Sender<TranscriptionEvent>>,
         meeting_id: Option<String>,
         language: Option<String>,
-        sources: CaptureSources,
+        mutes: SourceMutes,
         app_handle: Option<AppHandle>,
     ) -> Result<()> {
         // Probe the mic to learn its real capture rate. A Bluetooth headset
@@ -129,18 +129,14 @@ impl AudioRecorder {
         // is often not 48kHz; using the actual rate keeps the WAV and the
         // transcription resampler correct (otherwise the mic plays back ~3x
         // too fast and the ASR is fed garbled audio).
-        let mic_rate = if sources.mic() {
-            Mic::new().ok().map(|m| m.sample_rate())
-        } else {
-            None
-        };
+        // Both inputs are opened even when one starts muted, so either can be
+        // switched on mid-recording (see `SourceMutes`).
+        let mic_rate = Mic::new().ok().map(|m| m.sample_rate());
         let has_mic = mic_rate.is_some();
-        let has_speaker = sources.system();
+        let has_speaker = true;
         if has_mic {
             tracing::info!(?mic_rate, "Microphone available");
-        } else if !has_speaker {
-            anyhow::bail!("Microphone not available");
-        } else if sources.mic() {
+        } else {
             tracing::warn!("Microphone not available - continuing with speaker only");
         }
         let mic_rate = mic_rate.unwrap_or(SAMPLE_RATE_48KHZ);
@@ -175,7 +171,7 @@ impl AudioRecorder {
 
         self.spawn_mixer(audio_rx, sample_rate, mic_rate, meeting_id, has_mic, has_speaker, alignment.clone());
         self.spawn_pipelines(mic_rx, speaker_rx, events_tx, mic_rate, sample_rate, alignment.clone());
-        self.run_streams(has_mic, has_speaker, self.config.chunk_size, mic_tx, speaker_tx, audio_tx, alignment)
+        self.run_streams(has_mic, has_speaker, self.config.chunk_size, mic_tx, speaker_tx, audio_tx, alignment, mutes)
             .await?;
 
         Ok(())
@@ -306,6 +302,7 @@ impl AudioRecorder {
         speaker_tx: Sender<Vec<f32>>,
         audio_tx: Sender<AudioSource>,
         alignment: Arc<StreamAlignment>,
+        mutes: SourceMutes,
     ) -> Result<()> {
         let speaker = if has_speaker {
             let speaker_cancel = self.cancel_token.clone();
@@ -314,7 +311,7 @@ impl AudioRecorder {
             Some(run_on_thread("Speaker", move || async move {
                 let speaker = Speaker::new()?;
                 SpeakerStreamHandler::new(speaker, chunk_size)
-                    .run(speaker_tx, speaker_mixer_tx, speaker_cancel, speaker_alignment)
+                    .run(speaker_tx, speaker_mixer_tx, speaker_cancel, speaker_alignment, mutes.system)
                     .await
             }))
         } else {
@@ -328,7 +325,7 @@ impl AudioRecorder {
             Some(run_on_thread("Mic", move || async move {
                 let mic = Mic::new()?;
                 MicStreamHandler::new(mic, chunk_size)
-                    .run(mic_tx, audio_tx, mic_cancel, alignment)
+                    .run(mic_tx, audio_tx, mic_cancel, alignment, mutes.mic)
                     .await
             }))
         } else {

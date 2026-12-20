@@ -21,6 +21,14 @@ pub async fn stop_transcription(state: State<'_, RecorderState>) -> Result<(), S
 }
 
 #[tauri::command]
+pub async fn set_capture_sources(
+    state: State<'_, RecorderState>,
+    sources: CaptureSources,
+) -> Result<(), String> {
+    session::set_sources(&state, sources).await
+}
+
+#[tauri::command]
 pub async fn transcription_status(
     state: State<'_, RecorderState>,
 ) -> Result<RecorderStatusPayload, String> {

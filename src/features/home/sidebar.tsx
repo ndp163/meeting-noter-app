@@ -27,6 +27,7 @@ import {
 import { cn, formatBytes } from "@/lib/utils";
 import { fetchModelSizes } from "@/services/setup";
 import { revealMeetingAudio } from "@/services/meetings";
+import { updateCaptureSources } from "@/services/transcription";
 import type {
   CaptureSources,
   Meeting,
@@ -86,6 +87,13 @@ export const Sidebar = ({
   const setCaptureSources = useBoundStore.use.setCaptureSources();
   const micOn = captureSources !== "system";
   const systemOn = captureSources !== "mic";
+  // Applies live to a running recording as well as to the next one.
+  const changeSources = (next: CaptureSources) => {
+    setCaptureSources(next);
+    if (isCapturing) {
+      updateCaptureSources(next).catch((e) => pushToast(String(e), "error"));
+    }
+  };
   const installedLanguages = useBoundStore.use.installedLanguages();
   const refreshInstalledLanguages =
     useBoundStore.use.refreshInstalledLanguages();
@@ -346,37 +354,28 @@ export const Sidebar = ({
         </div>
       )}
 
-      {/* Audio inputs — locked while a recording is in progress. */}
+      {/* Audio inputs — can be switched mid-recording. */}
       {!isSidebarCollapsed && (
-        <div
-          className="flex gap-2"
-          role="group"
-          aria-label="Record from"
-          title={isCapturing ? "Stop recording to change source" : undefined}
-        >
+        <div className="flex gap-2" role="group" aria-label="Record from">
           <ToggleChip
             label="Mic"
             pressed={micOn}
-            disabled={isCapturing || (micOn && !systemOn)}
+            disabled={micOn && !systemOn}
             title={
-              !isCapturing && micOn && !systemOn
-                ? "At least one source must stay on"
-                : undefined
+              micOn && !systemOn ? "At least one source must stay on" : undefined
             }
             icon={micOn ? <Mic size={16} /> : <MicOff size={16} />}
-            onChange={(on) => setCaptureSources(toCaptureSources(on, systemOn))}
+            onChange={(on) => changeSources(toCaptureSources(on, systemOn))}
           />
           <ToggleChip
             label="System audio"
             pressed={systemOn}
-            disabled={isCapturing || (systemOn && !micOn)}
+            disabled={systemOn && !micOn}
             title={
-              !isCapturing && systemOn && !micOn
-                ? "At least one source must stay on"
-                : undefined
+              systemOn && !micOn ? "At least one source must stay on" : undefined
             }
             icon={systemOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            onChange={(on) => setCaptureSources(toCaptureSources(micOn, on))}
+            onChange={(on) => changeSources(toCaptureSources(micOn, on))}
           />
         </div>
       )}

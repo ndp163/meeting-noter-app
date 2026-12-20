@@ -34,6 +34,7 @@ pub use summary::{claude_available, generate_title, summarize_meeting, translate
 pub use transcription::{
     start_transcription,
     stop_transcription,
+    set_capture_sources,
     transcription_status,
 };
 
